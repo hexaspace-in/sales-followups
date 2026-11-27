@@ -19,7 +19,7 @@ lists = follow_up_list([{"kind": "lead", **lead}, {"kind": "quote", **quote}])
 lists["overdue"], lists["today"], lists["upcoming"]
 
 quote = log_outcome(quote, "call_back", next_date="2026-12-15", note="Call after Diwali")
-whatsapp_link("90000 01234", "Hi, following up on your kitchen quote")
+whatsapp_link("00000 01234", "Hi, following up on your kitchen quote")
 ```
 
 ## Licence

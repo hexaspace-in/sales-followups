@@ -35,4 +35,4 @@ def test_log_outcome():
 
 def test_helpers():
     assert to_date("2026-12-09T20:00:00Z") == date(2026, 12, 10)       # IST is next day
-    assert whatsapp_link("90000 01234", "Hi") == "https://wa.me/919000001234?text=Hi"
+    assert whatsapp_link("00000 01234", "Hi") == "https://wa.me/910000001234?text=Hi"
