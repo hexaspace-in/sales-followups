@@ -22,6 +22,25 @@ quote = log_outcome(quote, "call_back", next_date="2026-12-15", note="Call after
 whatsapp_link("00000 01234", "Hi, following up on your kitchen quote")
 ```
 
+## Working days
+
+Automatic reminders move forward past Sundays and any holidays you supply.
+The rules still count calendar days first. An explicit follow-up date or
+an already booked visit stays where you put it.
+
+```python
+from datetime import date
+from sales_followups import quote_due
+
+# Friday plus two days is Sunday. Monday is also closed.
+due, reason, auto = quote_due({"sent_at": "2026-12-11"}, holidays={date(2026, 12, 14)})
+assert due == date(2026, 12, 15)
+```
+
+Pass the same `holidays` set of dates to `follow_up_list` or to any of
+the four due-date helpers. Use `skip_sunday=False` if you work Sundays;
+explicit holidays still apply.
+
 ## Licence
 
 MIT. Maintained by [Hexaspace](https://hexaspace.in).

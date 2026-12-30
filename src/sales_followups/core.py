@@ -6,10 +6,11 @@ Automatic first dates (a person can always set their own):
 * quote or proposal expiring within 3 days: call, unless a call was already logged in that window
 * proposal where the client asked for changes: reply now
 Marking a follow-up done needs an outcome and a next date; "not interested" closes it as lost with a reason.
+Automatic reminders roll forward past Sundays and optional holidays after calculating the calendar date.
 Dates are calendar days in the business's time zone (default Asia/Kolkata).
 """
 from datetime import date, datetime, timedelta
-from typing import List, Optional, Tuple
+from typing import AbstractSet, List, Optional, Tuple
 from urllib.parse import quote as urlq
 from zoneinfo import ZoneInfo
 
@@ -43,19 +44,27 @@ def _last_log(doc: dict) -> Optional[date]:
     return to_date(log[-1]["at"]) if log else None
 
 
-def lead_due(lead: dict) -> Due:
+def _working_day(due: Optional[date], holidays: Optional[AbstractSet[date]], skip_sunday: bool) -> Optional[date]:
+    while due is not None and ((skip_sunday and due.weekday() == 6) or (holidays and due in holidays)):
+        due += timedelta(days=1)
+    return due
+
+
+def lead_due(lead: dict, *, holidays: Optional[AbstractSet[date]] = None, skip_sunday: bool = True) -> Due:
     fu = lead.get("follow_up") or {}
     if fu.get("due"):
         return to_date(fu["due"]), fu.get("reason") or "Follow up", False
-    return to_date(lead.get("created_at")), "New lead: call today", True
+    return _working_day(to_date(lead.get("created_at")), holidays, skip_sunday), "New lead: call today", True
 
 
-def _sent_doc_due(doc: dict, what: str, today: date) -> Due:
+def _sent_doc_due(doc: dict, what: str, today: date,
+                  holidays: Optional[AbstractSet[date]], skip_sunday: bool) -> Due:
     fu = doc.get("follow_up") or {}
     if fu.get("due"):
         return to_date(fu["due"]), fu.get("reason") or f"Follow up on the {what}", False
     if doc.get("status") == "changes_requested":
-        return to_date(doc.get("updated_at")) or today, "Client asked for changes: reply", True
+        due = to_date(doc.get("updated_at")) or today
+        return _working_day(due, holidays, skip_sunday), "Client asked for changes: reply", True
     sent = to_date(doc.get("sent_at")) or to_date(doc.get("updated_at"))
     due, reason = (sent + timedelta(days=QUOTE_FIRST_DAYS) if sent else today), f"{what.capitalize()} sent 2 days ago: follow up"
     exp = to_date(doc.get("valid_until"))
@@ -64,20 +73,22 @@ def _sent_doc_due(doc: dict, what: str, today: date) -> Due:
         last = _last_log(doc)
         if (last is None or last < window) and window < due:
             due, reason = window, f"{what.capitalize()} expires on {exp.strftime('%d %b')}: call"
-    return due, reason, True
+    return _working_day(due, holidays, skip_sunday), reason, True
 
 
-def quote_due(q: dict, today: Optional[date] = None) -> Due:
-    return _sent_doc_due(q, "quote", today or date.today())
+def quote_due(q: dict, today: Optional[date] = None, *,
+              holidays: Optional[AbstractSet[date]] = None, skip_sunday: bool = True) -> Due:
+    return _sent_doc_due(q, "quote", today or date.today(), holidays, skip_sunday)
 
 
-def proposal_due(p: dict, today: Optional[date] = None) -> Due:
-    return _sent_doc_due(p, "proposal", today or date.today())
+def proposal_due(p: dict, today: Optional[date] = None, *,
+                 holidays: Optional[AbstractSet[date]] = None, skip_sunday: bool = True) -> Due:
+    return _sent_doc_due(p, "proposal", today or date.today(), holidays, skip_sunday)
 
 
-def visit_due(v: dict) -> Due:
+def visit_due(v: dict, *, holidays: Optional[AbstractSet[date]] = None, skip_sunday: bool = True) -> Due:
     if v["status"] == "requested":
-        return to_date(v.get("created_at")), "Visit request: call to confirm", True
+        return _working_day(to_date(v.get("created_at")), holidays, skip_sunday), "Visit request: call to confirm", True
     return to_date(v.get("date")), f"Visit ({v.get('slot_label') or 'booked'})", True
 
 
@@ -92,11 +103,13 @@ def bucket(due: Optional[date], today: date) -> str:
     return "upcoming" if due <= today + timedelta(days=7) else "later"
 
 
-def follow_up_list(items: List[dict], today: Optional[date] = None) -> dict:
+def follow_up_list(items: List[dict], today: Optional[date] = None, *,
+                   holidays: Optional[AbstractSet[date]] = None, skip_sunday: bool = True) -> dict:
     """items: [{"kind": "lead"|"quote"|"proposal"|"visit", ...doc}]. Returns {"overdue": [...], "today": [...], "upcoming": [...]}."""
     t = today or date.today()
-    fn = {"lead": lambda d: lead_due(d), "quote": lambda d: quote_due(d, t), "proposal": lambda d: proposal_due(d, t),
-          "visit": visit_due}
+    calendar = {"holidays": holidays, "skip_sunday": skip_sunday}
+    fn = {"lead": lambda d: lead_due(d, **calendar), "quote": lambda d: quote_due(d, t, **calendar),
+          "proposal": lambda d: proposal_due(d, t, **calendar), "visit": lambda d: visit_due(d, **calendar)}
     out = {"overdue": [], "today": [], "upcoming": []}
     for it in items:
         due, reason, auto = fn[it["kind"]](it)
